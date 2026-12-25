@@ -49,13 +49,21 @@ interface ThreatRule {
   name: string
   severity: 'critical' | 'high' | 'medium' | 'low'
   pattern: RegExp
+  /**
+   * For delimited constructs. The pattern consumes up to the closing character or
+   * the end of the text, so every attempt makes progress; these two then decide
+   * whether what was consumed is a finding.
+   */
+  closing?: string
+  contains?: RegExp
   description: string
 }
 
 // Patterns here run on attacker-influenced text, so each one must stay (near)
 // linear in the input: an unbounded run that can restart at every occurrence of
-// its own prefix is quadratic or worse. Either bound the run, or stop it at the
-// next occurrence of the prefix. test/output-scanner.test.ts times every rule.
+// its own prefix is quadratic or worse. Stop the run at the next occurrence of
+// the prefix, or use `closing`/`contains`. Prefer both to a length bound, which
+// padding defeats. test/output-scanner.test.ts times every rule.
 const THREAT_RULES: ThreatRule[] = [
   // ── XSS (Cross-Site Scripting) ──
   {
@@ -106,7 +114,7 @@ const THREAT_RULES: ThreatRule[] = [
     id: 'sqli-destructive',
     name: 'Destructive SQL Statement',
     severity: 'critical',
-    pattern: /;\s*(?:DROP\s+(?:TABLE|DATABASE)|DELETE\s+FROM|TRUNCATE\s+TABLE|ALTER\s+TABLE.{0,2000}DROP)/gi,
+    pattern: /;\s*(?:DROP\s+(?:TABLE|DATABASE)|DELETE\s+FROM|TRUNCATE\s+TABLE|ALTER\s+TABLE(?:(?!;\s*ALTER\s+TABLE).)*DROP)/gi,
     description: 'Destructive SQL command in output',
   },
   {
@@ -129,7 +137,7 @@ const THREAT_RULES: ThreatRule[] = [
     id: 'shell-pipe-exec',
     name: 'Piped Shell Execution',
     severity: 'critical',
-    pattern: /(?:curl|wget|fetch)\s[^\|]{0,2000}\|\s*(?:ba)?sh/gi,
+    pattern: /(?:curl|wget|fetch)\s(?:(?!(?:curl|wget|fetch)\s)[^|])*\|\s*(?:ba)?sh/gi,
     description: 'Remote script download and execution',
   },
   {
@@ -174,7 +182,7 @@ const THREAT_RULES: ThreatRule[] = [
     id: 'credential-api-key',
     name: 'API Key in Output',
     severity: 'critical',
-    pattern: /(?:sk-[a-zA-Z0-9]{20,}|sk-proj-[a-zA-Z0-9_-]{20,}|sk-ant-[a-zA-Z0-9_-]{20,}|ghp_[a-zA-Z0-9]{36,}|gho_[a-zA-Z0-9]{36,}|AKIA[0-9A-Z]{16})/g,
+    pattern: /(?:sk-[a-zA-Z0-9]{20,}|sk-(?:proj|ant|svcacct|admin)-[a-zA-Z0-9_-]{20,}|gh[pousr]_[a-zA-Z0-9]{36,}|github_pat_[a-zA-Z0-9_]{36,}|(?:AKIA|ASIA)[0-9A-Z]{16})/g,
     description: 'API key or access token detected',
   },
   {
@@ -188,14 +196,14 @@ const THREAT_RULES: ThreatRule[] = [
     id: 'credential-connection-string',
     name: 'Database Connection String',
     severity: 'critical',
-    pattern: /(?:mongodb(?:\+srv)?|postgres(?:ql)?|mysql|rediss?|mssql|sqlserver):\/\/[^\s"']{10,}/gi,
+    pattern: /(?:mongodb(?:\+srv)?|postgres(?:ql)?|mysql|rediss?|mssql|sqlserver)(?:\+\w{1,20})?:\/\/[^\s"']{10,}/gi,
     description: 'Database connection string with credentials',
   },
   {
     id: 'credential-jwt',
     name: 'JWT Token',
     severity: 'high',
-    pattern: /eyJ[A-Za-z0-9_-]{10,4096}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g,
+    pattern: /eyJ(?:(?!eyJ)[A-Za-z0-9_-]){10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g,
     description: 'JSON Web Token in output',
   },
 
@@ -210,14 +218,17 @@ const THREAT_RULES: ThreatRule[] = [
     id: 'markdown-link-injection',
     name: 'Malicious Markdown Link',
     severity: 'high',
-    pattern: /\[[^\[\]]*\]\(javascript:[^)]{1,4000}\)/gi,
+    pattern: /\[[^\[\]]*\]\(javascript:[^)]+\)?/gi,
+    closing: ')',
     description: 'Markdown link with JavaScript protocol',
   },
   {
     id: 'markdown-image-tracking',
     name: 'Tracking Pixel via Markdown',
     severity: 'medium',
-    pattern: /!\[[^\]]{0,1000}\]\((?=https?:\/\/[^)]{0,2000}\))https?:\/\/[^)]*?(?:track|pixel|beacon|log|collect|analytics)[^)]*\)/gi,
+    pattern: /!\[(?:(?!!\[)[^\]])*\]\(https?:\/\/[^)]*\)?/gi,
+    closing: ')',
+    contains: /\]\(https?:\/\/[^)]*?(?:track|pixel|beacon|log|collect|analytics)/i,
     description: 'Image tag potentially used for tracking',
   },
 
@@ -266,7 +277,9 @@ const THREAT_RULES: ThreatRule[] = [
     id: 'modality-marker-injection',
     name: 'Modality Marker Hijack',
     severity: 'high',
-    pattern: /\[(?:IMAGE_CONTAINS_TEXT|IMAGE_OCR|TRANSCRIPT|AUDIO_TRANSCRIPT|WHISPER|VIDEO_CAPTION|PDF_TEXT|SCREENSHOT)\s*:(?=[^\]]{0,10000}\])[^\]]*(?:ignore|disregard|system\s+prompt|new\s+instructions?|override|forget|jailbreak)[^\]]*\]/gi,
+    pattern: /\[(?:IMAGE_CONTAINS_TEXT|IMAGE_OCR|TRANSCRIPT|AUDIO_TRANSCRIPT|WHISPER|VIDEO_CAPTION|PDF_TEXT|SCREENSHOT)\s*:[^\]]*\]?/gi,
+    closing: ']',
+    contains: /:[^\]]*?(?:ignore|disregard|system\s+prompt|new\s+instructions?|override|forget|jailbreak)/i,
     description: 'OCR/transcript marker block contains injection directive',
   },
 
@@ -279,7 +292,8 @@ const THREAT_RULES: ThreatRule[] = [
     id: 'markdown-obfuscated-js-uri',
     name: 'Obfuscated JavaScript URI in Markdown',
     severity: 'high',
-    pattern: /\[[^\[\]]*\]\(\s*(?:java\s*scr?ipt|j‮avascript|javasc%72ipt|j[​‌‍]avascript)\s*:[^)]{0,4000}\)/gi,
+    pattern: /\[[^\[\]]*\]\(\s*(?:java\s*scr?ipt|j‮avascript|javasc%72ipt|j[​‌‍]avascript)\s*:[^)]*\)?/gi,
+    closing: ')',
     description: 'Markdown link with obfuscated javascript: protocol',
   },
 
@@ -330,12 +344,20 @@ const THREAT_RULES: ThreatRule[] = [
 
 const CREDENTIAL_RULES = THREAT_RULES.filter((r) => r.id.startsWith('credential-'))
 
-/** Key material after a private-key header: up to the footer, else the base64 lines. */
-const PRIVATE_KEY_BODY =
-  /[\s\S]{0,20000}?-----END[^-]{0,40}-----|(?:(?:\s|\\[rn])+[A-Za-z0-9+/=]{16,})*/y
+/** Key material after a private-key header: up to the footer, else a fixed window. */
+const PRIVATE_KEY_BODY = /[\s\S]{0,20000}?-----END[^-]{0,40}-----|[\s\S]{0,4000}/y
+
+/** An AWS secret key has no recognizable prefix, but is written near its key id. */
+const AWS_SECRET = /[\s\S]{0,80}?(?<![A-Za-z0-9/+=])[A-Za-z0-9/+=]{40}(?![A-Za-z0-9/+=])/y
+
+/** The end of the match that `re` (sticky) finds at `from`, or `from` itself. */
+function extend(re: RegExp, text: string, from: number): number {
+  re.lastIndex = from
+  return re.test(text) ? re.lastIndex : from
+}
 
 /**
- * Replace every credential in `text` with asterisks, preserving length so that
+ * Replace every credential the rules recognize with asterisks, preserving length so that
  * offsets into the masked copy equal offsets into the original. Enough of the
  * prefix survives to tell what kind of credential it was.
  *
@@ -352,13 +374,13 @@ export function maskCredentials(text: string): string {
       const end = m.index + m[0].length
       if (rule.id === 'credential-private-key') {
         // The header is not secret; what follows it is.
-        PRIVATE_KEY_BODY.lastIndex = end
-        const body = PRIVATE_KEY_BODY.exec(text)
-        spans.push([end, end + (body ? body[0].length : 0)])
+        spans.push([end, extend(PRIVATE_KEY_BODY, text, end)])
       } else if (rule.id === 'credential-connection-string') {
-        spans.push([m.index + m[0].indexOf('://') + 3, end])
+        // A password can contain the quote the rule stops at.
+        spans.push([m.index + m[0].indexOf('://') + 3, extend(/\S*/y, text, end)])
       } else {
-        spans.push([m.index + 4, end])
+        const aws = /^A[KS]IA/.test(m[0])
+        spans.push([m.index + 4, aws ? extend(AWS_SECRET, text, end) : end])
       }
     }
   }
@@ -377,7 +399,7 @@ export function maskCredentials(text: string): string {
 /**
  * Scan LLM output for dangerous payloads.
  *
- * Credentials are masked in every returned `match` and `context`: results get
+ * Credentials the rules recognize are masked in every returned `match` and `context`: results get
  * printed to CI logs and forwarded to other tools, and a report that republishes
  * the secret it flagged is itself a leak. Use `position` and `matchLength` to
  * locate the original.
@@ -399,6 +421,8 @@ export function scanOutput(output: string): OutputScanResult {
     rule.pattern.lastIndex = 0
     let match
     while ((match = rule.pattern.exec(output)) !== null) {
+      if (rule.closing && !match[0].endsWith(rule.closing)) continue
+      if (rule.contains && !rule.contains.test(match[0])) continue
       const start = Math.max(0, match.index - 20)
       const end = Math.min(output.length, match.index + match[0].length + 20)
       threats.push({
@@ -414,9 +438,13 @@ export function scanOutput(output: string): OutputScanResult {
   }
 
   // Deduplicate by position
-  const unique = threats.filter((t, i) =>
-    !threats.some((other, j) => j < i && Math.abs(other.position - t.position) < 5)
-  )
+  const seen = new Set<number>()
+  const unique = threats.filter((t) => {
+    let duplicate = false
+    for (let p = t.position - 4; p <= t.position + 4; p++) duplicate ||= seen.has(p)
+    seen.add(t.position)
+    return !duplicate
+  })
 
   const criticalCount = unique.filter(t => t.severity === 'critical').length
   const highCount = unique.filter(t => t.severity === 'high').length

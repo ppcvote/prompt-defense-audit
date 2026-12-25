@@ -16,17 +16,22 @@ copy of the text. `position` and `matchLength` are unchanged and still locate th
 original. If you read `match` to recover the credential itself, slice your own
 input with those two fields instead.
 
+Masking covers the credential formats the rules recognize, plus an AWS secret key
+written next to its key id. Text in a finding that is secret but has no
+recognizable format is still reproduced, so keep treating scan output as
+sensitive.
+
 ### Security: output rules no longer backtrack super-linearly
 
-Several output rules could take seconds to minutes on a few tens of kilobytes of
-crafted text. Every rule is now bounded or anchored, and the test suite times
-each one on hostile input. Rule bounds are generous (2,000 to 10,000 characters)
-but they are bounds: a payload stretched past them does not match.
+Several output rules, and the step that merges nearby findings, could take
+seconds to minutes on tens of kilobytes of crafted text. The test suite now times
+them on hostile input.
 
-### Fixed: private keys and connection strings that were not detected
+### Fixed: credentials that were not detected
 
-EC, DSA, OpenSSH and encrypted private-key headers, and the `postgresql://`,
-`mongodb+srv://`, `rediss://` and `sqlserver://` schemes, are now reported.
+EC, DSA, OpenSSH and encrypted private-key headers; `sk-svcacct-`, `sk-admin-`,
+`github_pat_`, `ghu_`, `ghs_`, `ghr_` and `ASIA` keys; and the `postgresql://`,
+`mongodb+srv://`, `rediss://`, `sqlserver://` and `scheme+driver://` forms.
 
 ## [1.9.0] - 2026-09-04
 
