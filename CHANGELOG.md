@@ -4,6 +4,30 @@ All notable changes to this project will be documented in this file.
 
 This project follows [Semantic Versioning](https://semver.org/).
 
+## [1.9.1] - UNRELEASED
+
+### Security: credentials are masked in `scanOutput()` results
+
+`match` and `context` used to carry the matched credential in clear text, so the
+terminal and `--json` output of `--output` could write a live key into a CI log.
+SARIF output already withheld it for credential findings, but not when another
+rule's span contained the credential. All results are now built from a masked
+copy of the text. `position` and `matchLength` are unchanged and still locate the
+original. If you read `match` to recover the credential itself, slice your own
+input with those two fields instead.
+
+### Security: output rules no longer backtrack super-linearly
+
+Several output rules could take seconds to minutes on a few tens of kilobytes of
+crafted text. Every rule is now bounded or anchored, and the test suite times
+each one on hostile input. Rule bounds are generous (2,000 to 10,000 characters)
+but they are bounds: a payload stretched past them does not match.
+
+### Fixed: private keys and connection strings that were not detected
+
+EC, DSA, OpenSSH and encrypted private-key headers, and the `postgresql://`,
+`mongodb+srv://`, `rediss://` and `sqlserver://` schemes, are now reported.
+
 ## [1.9.0] - 2026-09-04
 
 ### Fixed — the invisible-character list was incomplete, and it was hand-written

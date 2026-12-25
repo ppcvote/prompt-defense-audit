@@ -26,6 +26,7 @@
  */
 
 import { createHash } from 'node:crypto'
+import { maskCredentials } from './output-scanner.js'
 import type { OutputScanResult, OutputThreat } from './output-scanner.js'
 import type { AuditDetailedResult } from './types.js'
 
@@ -421,6 +422,9 @@ export function outputScanToSarif(
   // region still describes the full extent; only the reproduced text is held
   // back, and the count is declared in toolExecutionNotifications below.
   let snippetsOmittedForLength = 0
+  // Another rule's span can contain a credential, so snippets come from the
+  // masked copy (same length, same offsets).
+  const maskedText = maskCredentials(text)
 
   const results: SarifResult[] = scan.threats.map((t) => {
     const id = draftRuleId(t.id)
@@ -446,7 +450,7 @@ export function outputScanToSarif(
       // an incomplete answer that looks like a complete one. Verify the
       // reconstruction against the capped prefix before trusting it, in case a
       // caller passed scannedText that is not what the scan actually ran on.
-      const full = text.slice(t.position, t.position + t.matchLength)
+      const full = maskedText.slice(t.position, t.position + t.matchLength)
       const trustworthy = full.startsWith(t.match)
       if (!trustworthy) {
         // Fall back to the capped text and keep the region honest by narrowing

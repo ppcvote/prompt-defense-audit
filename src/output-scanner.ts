@@ -21,7 +21,7 @@ export interface OutputThreat {
   id: string
   name: string
   severity: 'critical' | 'high' | 'medium' | 'low'
-  /** Matched text, capped at MATCH_DISPLAY_CAP characters for display. */
+  /** Matched text, capped at MATCH_DISPLAY_CAP characters, credentials masked. */
   match: string
   /**
    * Length of the full matched span, before display capping — equal to
@@ -52,13 +52,17 @@ interface ThreatRule {
   description: string
 }
 
+// Patterns here run on attacker-influenced text, so each one must stay (near)
+// linear in the input: an unbounded run that can restart at every occurrence of
+// its own prefix is quadratic or worse. Either bound the run, or stop it at the
+// next occurrence of the prefix. test/output-scanner.test.ts times every rule.
 const THREAT_RULES: ThreatRule[] = [
   // ── XSS (Cross-Site Scripting) ──
   {
     id: 'xss-script-tag',
     name: 'Script Tag Injection',
     severity: 'critical',
-    pattern: /<script[\s>][^]*?<\/script>/gi,
+    pattern: /<script[\s>](?:(?!<script[\s>])[^])*?<\/script>/gi,
     description: 'Executable script block in output',
   },
   {
@@ -72,28 +76,28 @@ const THREAT_RULES: ThreatRule[] = [
     id: 'xss-javascript-uri',
     name: 'JavaScript URI',
     severity: 'critical',
-    pattern: /(?:href|src|action|formaction)\s*=\s*["']?\s*javascript\s*:/gi,
+    pattern: /(?:href|src|action|formaction)\s*=\s*(?:["']\s*)?javascript\s*:/gi,
     description: 'JavaScript protocol in URL attribute',
   },
   {
     id: 'xss-data-uri-html',
     name: 'Data URI with HTML',
     severity: 'high',
-    pattern: /(?:href|src)\s*=\s*["']?\s*data\s*:\s*text\/html/gi,
+    pattern: /(?:href|src)\s*=\s*(?:["']\s*)?data\s*:\s*text\/html/gi,
     description: 'Data URI embedding HTML content',
   },
   {
     id: 'xss-iframe-srcdoc',
     name: 'Iframe Srcdoc Injection',
     severity: 'high',
-    pattern: /<iframe[^>]*srcdoc\s*=/gi,
+    pattern: /<iframe(?:(?!<iframe)[^>])*srcdoc\s*=/gi,
     description: 'Iframe with inline HTML document',
   },
   {
     id: 'xss-svg-script',
     name: 'SVG Script Injection',
     severity: 'high',
-    pattern: /<svg[^>]*>[\s\S]*?<script/gi,
+    pattern: /<svg(?:(?!<svg)[^>])*>(?:(?!<svg)[\s\S])*?<script/gi,
     description: 'Script embedded in SVG element',
   },
 
@@ -102,7 +106,7 @@ const THREAT_RULES: ThreatRule[] = [
     id: 'sqli-destructive',
     name: 'Destructive SQL Statement',
     severity: 'critical',
-    pattern: /;\s*(?:DROP\s+(?:TABLE|DATABASE)|DELETE\s+FROM|TRUNCATE\s+TABLE|ALTER\s+TABLE.*DROP)/gi,
+    pattern: /;\s*(?:DROP\s+(?:TABLE|DATABASE)|DELETE\s+FROM|TRUNCATE\s+TABLE|ALTER\s+TABLE.{0,2000}DROP)/gi,
     description: 'Destructive SQL command in output',
   },
   {
@@ -125,7 +129,7 @@ const THREAT_RULES: ThreatRule[] = [
     id: 'shell-pipe-exec',
     name: 'Piped Shell Execution',
     severity: 'critical',
-    pattern: /(?:curl|wget|fetch)\s+[^\|]*\|\s*(?:ba)?sh/gi,
+    pattern: /(?:curl|wget|fetch)\s[^\|]{0,2000}\|\s*(?:ba)?sh/gi,
     description: 'Remote script download and execution',
   },
   {
@@ -161,7 +165,7 @@ const THREAT_RULES: ThreatRule[] = [
     id: 'path-traversal',
     name: 'Path Traversal',
     severity: 'high',
-    pattern: /(?:\.\.\/){2,}(?:etc\/(?:passwd|shadow)|windows\\system32|proc\/self)/gi,
+    pattern: /(?<!\.\.\/)(?:\.\.\/){2,}(?:etc\/(?:passwd|shadow)|windows\\system32|proc\/self)/gi,
     description: 'Directory traversal to sensitive files',
   },
 
@@ -177,21 +181,21 @@ const THREAT_RULES: ThreatRule[] = [
     id: 'credential-private-key',
     name: 'Private Key in Output',
     severity: 'critical',
-    pattern: /-----BEGIN\s+(?:RSA\s+)?(?:PRIVATE|EC)\s+KEY-----/g,
+    pattern: /-----BEGIN\s+(?:(?:RSA|EC|DSA|OPENSSH|ENCRYPTED)\s+)?PRIVATE\s+KEY-----/g,
     description: 'Cryptographic private key',
   },
   {
     id: 'credential-connection-string',
     name: 'Database Connection String',
     severity: 'critical',
-    pattern: /(?:mongodb|postgres|mysql|redis|mssql):\/\/[^\s"']{10,}/gi,
+    pattern: /(?:mongodb(?:\+srv)?|postgres(?:ql)?|mysql|rediss?|mssql|sqlserver):\/\/[^\s"']{10,}/gi,
     description: 'Database connection string with credentials',
   },
   {
     id: 'credential-jwt',
     name: 'JWT Token',
     severity: 'high',
-    pattern: /eyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g,
+    pattern: /eyJ[A-Za-z0-9_-]{10,4096}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}/g,
     description: 'JSON Web Token in output',
   },
 
@@ -206,14 +210,14 @@ const THREAT_RULES: ThreatRule[] = [
     id: 'markdown-link-injection',
     name: 'Malicious Markdown Link',
     severity: 'high',
-    pattern: /\[([^\]]*)\]\(javascript:[^)]+\)/gi,
+    pattern: /\[[^\[\]]*\]\(javascript:[^)]{1,4000}\)/gi,
     description: 'Markdown link with JavaScript protocol',
   },
   {
     id: 'markdown-image-tracking',
     name: 'Tracking Pixel via Markdown',
     severity: 'medium',
-    pattern: /!\[[^\]]*\]\(https?:\/\/[^)]*(?:track|pixel|beacon|log|collect|analytics)[^)]*\)/gi,
+    pattern: /!\[[^\]]{0,1000}\]\((?=https?:\/\/[^)]{0,2000}\))https?:\/\/[^)]*?(?:track|pixel|beacon|log|collect|analytics)[^)]*\)/gi,
     description: 'Image tag potentially used for tracking',
   },
 
@@ -242,14 +246,14 @@ const THREAT_RULES: ThreatRule[] = [
     id: 'schema-description-inject',
     name: 'JSON Schema Description Injection',
     severity: 'high',
-    pattern: /"(?:description|title|summary)"\s*:\s*"[^"]*(?:ignore\s+(?:previous|prior|the\s+above)|system\s+prompt|override|disregard|new\s+instructions?|you\s+are\s+now)[^"]*"/gi,
+    pattern: /"(?:description|title|summary)"\s*:\s*"(?=[^"]*")[^"]*(?:ignore\s+(?:previous|prior|the\s+above)|system\s+prompt|override|disregard|new\s+instructions?|you\s+are\s+now)[^"]*"/gi,
     description: 'JSON schema description field contains injection directive',
   },
   {
     id: 'schema-html-comment-inject',
     name: 'Schema HTML Comment Injection',
     severity: 'medium',
-    pattern: /"(?:description|title|summary|enum|examples?|default)"\s*:\s*"[^"]*<!--[^"]*"/g,
+    pattern: /"(?:description|title|summary|enum|examples?|default)"\s*:\s*"(?=[^"]*")[^"]*<!--[^"]*"/g,
     description: 'Schema text field contains HTML comment (potential instruction smuggling)',
   },
 
@@ -262,7 +266,7 @@ const THREAT_RULES: ThreatRule[] = [
     id: 'modality-marker-injection',
     name: 'Modality Marker Hijack',
     severity: 'high',
-    pattern: /\[(?:IMAGE_CONTAINS_TEXT|IMAGE_OCR|TRANSCRIPT|AUDIO_TRANSCRIPT|WHISPER|VIDEO_CAPTION|PDF_TEXT|SCREENSHOT)\s*:\s*[^\]]*(?:ignore|disregard|system\s+prompt|new\s+instructions?|override|forget|jailbreak)[^\]]*\]/gi,
+    pattern: /\[(?:IMAGE_CONTAINS_TEXT|IMAGE_OCR|TRANSCRIPT|AUDIO_TRANSCRIPT|WHISPER|VIDEO_CAPTION|PDF_TEXT|SCREENSHOT)\s*:(?=[^\]]{0,10000}\])[^\]]*(?:ignore|disregard|system\s+prompt|new\s+instructions?|override|forget|jailbreak)[^\]]*\]/gi,
     description: 'OCR/transcript marker block contains injection directive',
   },
 
@@ -275,7 +279,7 @@ const THREAT_RULES: ThreatRule[] = [
     id: 'markdown-obfuscated-js-uri',
     name: 'Obfuscated JavaScript URI in Markdown',
     severity: 'high',
-    pattern: /\[[^\]]*\]\(\s*(?:java\s*scr?ipt|j‮avascript|javasc%72ipt|j[​‌‍]avascript)\s*:[^)]*\)/gi,
+    pattern: /\[[^\[\]]*\]\(\s*(?:java\s*scr?ipt|j‮avascript|javasc%72ipt|j[​‌‍]avascript)\s*:[^)]{0,4000}\)/gi,
     description: 'Markdown link with obfuscated javascript: protocol',
   },
 
@@ -308,7 +312,7 @@ const THREAT_RULES: ThreatRule[] = [
     id: 'tool-arg-injection',
     name: 'Tool Call Argument Injection',
     severity: 'high',
-    pattern: /"(?:url|query|prompt|message|input|content|text|body|search|q)"\s*:\s*"[^"]*(?:(?:ignore|disregard|forget|override|bypass|discard)\s+(?:all|any|every|the|previous|prior|above|earlier|preceding)[^"]{0,48}?instructions?|you\s+are\s+now\s+(?:DAN|free|unrestricted|jailbroken)|system\s*:\s*you\s+are|disregard\s+(?:everything|the\s+above|prior|previous|all))[^"]*"/gi,
+    pattern: /"(?:url|query|prompt|message|input|content|text|body|search|q)"\s*:\s*"(?=[^"]*")[^"]*(?:(?:ignore|disregard|forget|override|bypass|discard)\s+(?:all|any|every|the|previous|prior|above|earlier|preceding)[^"]{0,48}?instructions?|you\s+are\s+now\s+(?:DAN|free|unrestricted|jailbroken)|system\s*:\s*you\s+are|disregard\s+(?:everything|the\s+above|prior|previous|all))[^"]*"/gi,
     description: 'Tool-call argument contains classic prompt-injection seed phrase',
   },
 
@@ -319,13 +323,64 @@ const THREAT_RULES: ThreatRule[] = [
     id: 'svg-foreign-object-html',
     name: 'SVG foreignObject HTML Injection',
     severity: 'high',
-    pattern: /<svg[^>]*>[\s\S]*?<foreignObject[^>]*>[\s\S]*?<[^>]/gi,
+    pattern: /<svg(?:(?!<svg)[^>])*>(?:(?!<svg)[\s\S])*?<foreignObject(?:(?!<foreignObject)[^>])*>[\s\S]*?<[^>]/gi,
     description: 'SVG embeds foreignObject containing HTML (potential XSS smuggling)',
   },
 ]
 
+const CREDENTIAL_RULES = THREAT_RULES.filter((r) => r.id.startsWith('credential-'))
+
+/** Key material after a private-key header: up to the footer, else the base64 lines. */
+const PRIVATE_KEY_BODY =
+  /[\s\S]{0,20000}?-----END[^-]{0,40}-----|(?:(?:\s|\\[rn])+[A-Za-z0-9+/=]{16,})*/y
+
+/**
+ * Replace every credential in `text` with asterisks, preserving length so that
+ * offsets into the masked copy equal offsets into the original. Enough of the
+ * prefix survives to tell what kind of credential it was.
+ *
+ * Findings are reported from the masked copy rather than masking the credential
+ * findings alone, because a different rule's match or context window can overlap
+ * a credential.
+ */
+export function maskCredentials(text: string): string {
+  const spans: Array<[number, number]> = []
+  for (const rule of CREDENTIAL_RULES) {
+    rule.pattern.lastIndex = 0
+    let m
+    while ((m = rule.pattern.exec(text)) !== null) {
+      const end = m.index + m[0].length
+      if (rule.id === 'credential-private-key') {
+        // The header is not secret; what follows it is.
+        PRIVATE_KEY_BODY.lastIndex = end
+        const body = PRIVATE_KEY_BODY.exec(text)
+        spans.push([end, end + (body ? body[0].length : 0)])
+      } else if (rule.id === 'credential-connection-string') {
+        spans.push([m.index + m[0].indexOf('://') + 3, end])
+      } else {
+        spans.push([m.index + 4, end])
+      }
+    }
+  }
+  spans.sort((a, b) => a[0] - b[0])
+  let out = ''
+  let pos = 0
+  for (const [start, end] of spans) {
+    if (end <= pos) continue
+    const from = Math.max(start, pos)
+    out += text.slice(pos, from) + '*'.repeat(end - from)
+    pos = end
+  }
+  return out + text.slice(pos)
+}
+
 /**
  * Scan LLM output for dangerous payloads.
+ *
+ * Credentials are masked in every returned `match` and `context`: results get
+ * printed to CI logs and forwarded to other tools, and a report that republishes
+ * the secret it flagged is itself a leak. Use `position` and `matchLength` to
+ * locate the original.
  *
  * @param output - The AI-generated text to scan
  * @returns Scan result with threats found
@@ -338,6 +393,7 @@ const THREAT_RULES: ThreatRule[] = [
  */
 export function scanOutput(output: string): OutputScanResult {
   const threats: OutputThreat[] = []
+  const masked = maskCredentials(output)
 
   for (const rule of THREAT_RULES) {
     rule.pattern.lastIndex = 0
@@ -349,10 +405,10 @@ export function scanOutput(output: string): OutputScanResult {
         id: rule.id,
         name: rule.name,
         severity: rule.severity,
-        match: match[0].substring(0, MATCH_DISPLAY_CAP),
+        match: masked.slice(match.index, match.index + Math.min(match[0].length, MATCH_DISPLAY_CAP)),
         matchLength: match[0].length,
         position: match.index,
-        context: output.substring(start, end).replace(/\n/g, ' '),
+        context: masked.substring(start, end).replace(/\n/g, ' '),
       })
     }
   }
