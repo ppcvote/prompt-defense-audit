@@ -39,7 +39,7 @@ We scanned **1,646 production system prompts** from 4 public datasets. Results:
 
 Existing security tools require LLM calls (expensive, non-deterministic) or cloud services (privacy concerns). This package runs **locally, instantly, for free**.
 
-**Our philosophy:** The deterministic engine is the product. AI deep analysis is optional — because regex is already strong enough for 90%+ of use cases. Zero AI cost by default.
+**Our philosophy:** The deterministic engine is a fast first check with zero AI cost. It tells you whether defensive wording is present. It does not show that a defense works.
 
 ## Install
 
