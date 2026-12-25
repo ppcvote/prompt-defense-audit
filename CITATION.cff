@@ -1,13 +1,12 @@
 # YAML 1.2 Citation File Format — https://citation-file-format.github.io/
 # Standard metadata for citing this software in academic work.
-# arXiv preprint companion paper expected mid-2026.
 cff-version: 1.2.0
 message: "If you use prompt-defense-audit in academic work, please cite as below."
 title: "prompt-defense-audit"
 abstract: >
   A 12-vector static checker for LLM system prompt hardening, backed by a
-  1,646-prompt attack corpus. Integrated into security frameworks at
-  Microsoft, Cisco, OWASP, and UK Government AISI as of June 2026.
+  scan of 1,646 public system prompts. Versions of the checker were merged into
+  Microsoft's agent-governance-toolkit and Cisco's mcp-scanner in April 2026.
 type: software
 license: MIT
 repository-code: "https://github.com/ppcvote/prompt-defense-audit"
@@ -21,7 +20,7 @@ keywords:
 authors:
   - family-names: "Xie"
     given-names: "Min Yi"
-    affiliation: "Ultra Lab (Ultra Creation Co., Ltd.)"
+    affiliation: "Ultra Lab"
     website: "https://ultralab.tw/minyi"
 preferred-citation:
   type: software

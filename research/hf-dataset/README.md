@@ -112,4 +112,4 @@ This aggregate dataset is released under **[CC0 1.0 Universal (Public Domain Ded
 
 ## Contact
 
-Min Yi Xie · Ultra Creation Co., Ltd. (Ultra Lab) · contact@ultralab.tw · https://ultralab.tw
+Min Yi Xie · Ultra Lab · contact@ultralab.tw · https://ultralab.tw
