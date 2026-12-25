@@ -5,7 +5,7 @@ message: "If you use prompt-defense-audit in academic work, please cite as below
 title: "prompt-defense-audit"
 abstract: >
   A 12-vector static checker for LLM system prompt hardening, backed by a
-  1,646-prompt attack corpus. Versions of the checker were merged into
+  scan of 1,646 public system prompts. Versions of the checker were merged into
   Microsoft's agent-governance-toolkit and Cisco's mcp-scanner in April 2026.
 type: software
 license: MIT
