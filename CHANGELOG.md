@@ -4,7 +4,7 @@ All notable changes to this project will be documented in this file.
 
 This project follows [Semantic Versioning](https://semver.org/).
 
-## [1.9.1] - UNRELEASED
+## [1.9.1] - 2026-12-25
 
 ### Security: credentials are masked in `scanOutput()` results
 
